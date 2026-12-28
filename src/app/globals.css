@@ -1,0 +1,715 @@
+:root {
+  --paper: #fff3df;
+  --plum: #2b1139;
+  --ember: #ffb14d;
+  --tulip: #e5362c;
+  --night: 14 8 34;
+  --gutter: clamp(1.25rem, 5vw, 5.5rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html {
+  background: #1a0f2e;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-rubik), system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+ul,
+ol {
+  list-style: none;
+  padding: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ember);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The world, and the veil that closes for a moment on a long jump. */
+
+.site {
+  --ink: var(--paper);
+  position: relative;
+  /* The colours of the first scene, before its picture arrives. */
+  background: linear-gradient(#4d3a73, #a95f86 38svh, #ff9456 52svh, #6b3b35 62svh, #2a1626 100svh);
+}
+
+.site[data-ink="dark"] {
+  --ink: var(--plum);
+}
+
+.site > canvas,
+.veil {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100lvh;
+}
+
+.site > canvas {
+  touch-action: pan-y;
+}
+
+.veil {
+  z-index: 1;
+  background: #0d0720;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.site main {
+  position: relative;
+  z-index: 2;
+}
+
+/* Chapters. Each one is taller than the window, and its words stay in place while the page moves. */
+
+.chapter {
+  position: relative;
+  height: calc(var(--span) * 100svh);
+}
+
+.stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: clip;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 6rem var(--gutter) clamp(3rem, 11svh, 7rem);
+}
+
+.stop {
+  position: absolute;
+  top: calc(var(--rest) * 100svh);
+}
+
+.words {
+  position: relative;
+  max-width: 46rem;
+}
+
+/* Shade behind the words, on the side of the scene that they cover. */
+.stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 62% 78% at 8% 82%, rgb(var(--night) / 0.74), rgb(var(--night) / 0.42) 45%, transparent 100%);
+  opacity: calc(var(--lit, 1) * (1 - var(--gone, 0)));
+}
+
+.chapter h2 {
+  font-size: clamp(2.6rem, 5.7vw, 5.6rem);
+  font-weight: 800;
+  line-height: 0.96;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  /* Room for the descenders, which the lighting effect would cut off. */
+  padding-bottom: 0.14em;
+}
+
+.chapter p {
+  margin-top: 0.9rem;
+  max-width: 33rem;
+  font-size: clamp(1.0625rem, 1.32vw, 1.3125rem);
+  line-height: 1.48;
+  text-wrap: pretty;
+}
+
+.chapter .role {
+  font-weight: 600;
+}
+
+.role span {
+  white-space: nowrap;
+}
+
+.chapter .fact {
+  font-size: clamp(0.9375rem, 1.05vw, 1.0625rem);
+  opacity: 0.86;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.75rem;
+  margin-top: 1.5rem;
+}
+
+.links a,
+.start a,
+.again {
+  display: inline-block;
+  padding: 0.35rem 0;
+  font-weight: 600;
+  text-decoration: none;
+  background: linear-gradient(var(--ember), var(--ember)) 0 100% / 100% 3px no-repeat;
+  transition: background-size 0.35s cubic-bezier(0.3, 0.8, 0.3, 1), color 0.2s;
+}
+
+.links a:hover,
+.start a:hover,
+.again:hover {
+  color: var(--plum);
+  background-size: 100% 100%;
+}
+
+/* Fires stand on both sides of the road, and the words take the side that is free. */
+
+.company .words {
+  max-width: 30rem;
+}
+
+.company p {
+  max-width: 27rem;
+}
+
+@media (min-aspect-ratio: 23/25) {
+  [data-words="right"] .words {
+    width: min(30rem, 42vw);
+    margin-left: auto;
+    margin-right: clamp(0rem, 1.5vw, 2rem);
+  }
+
+  [data-words="right"] .stage::before {
+    transform: scaleX(-1);
+  }
+}
+
+/* The first scene. Its heading stands in the grass, so only a line and two ways to start are needed. */
+
+.title .stage {
+  padding-bottom: clamp(2.5rem, 8svh, 5rem);
+}
+
+.title .stage::before {
+  background: linear-gradient(transparent 52%, rgb(var(--night) / 0.62) 100%);
+}
+
+.title .words {
+  max-width: none;
+}
+
+.title .line {
+  max-width: 30rem;
+  font-size: clamp(1.3rem, 2.1vw, 2rem);
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+
+.start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 2rem;
+  margin-top: 1.5rem;
+}
+
+.play {
+  position: relative;
+  padding: 0.95rem 1.7rem 0.95rem 3.5rem;
+  border-radius: 999px;
+  font-weight: 600;
+  color: var(--plum);
+  background: var(--ember);
+  box-shadow: 0 0 0 0 rgb(255 177 77 / 0.55), 0 0 2.6rem rgb(255 150 50 / 0.55);
+  transition: box-shadow 0.4s, background 0.2s;
+}
+
+.play:hover {
+  background: #ffc470;
+  box-shadow: 0 0 0 0.5rem rgb(255 177 77 / 0.22), 0 0 4rem rgb(255 170 70 / 0.85);
+}
+
+/* A small flame. */
+.play::before {
+  content: "";
+  position: absolute;
+  left: 1.55rem;
+  bottom: 1.05rem;
+  width: 1rem;
+  height: 1.35rem;
+  background: radial-gradient(ellipse 34% 40% at 50% 74%, #fff6dc 60%, transparent 100%), var(--tulip);
+  clip-path: path("M8 0C9 5 16 8 16 14.5A8 7.2 0 0 1 0 14.5C0 11 2.5 9.5 3.5 6.5C4.5 8 5 8.5 5.5 9C6 6 5.5 3 8 0Z");
+  transform-origin: 50% 100%;
+  animation: flicker 1.7s ease-in-out infinite;
+}
+
+@keyframes flicker {
+  0%, 100% { transform: scale(1, 1) skewX(0deg); }
+  30% { transform: scale(0.94, 1.09) skewX(3deg); }
+  55% { transform: scale(1.04, 0.95) skewX(-3deg); }
+  80% { transform: scale(0.97, 1.05) skewX(1.5deg); }
+}
+
+/* Words over the sky rather than the grass. */
+
+.name .stage,
+.end .stage {
+  justify-content: flex-start;
+  padding-top: clamp(6rem, 15svh, 9.5rem);
+}
+
+.name .stage::before {
+  background: radial-gradient(ellipse 66% 66% at 6% 22%, rgb(var(--night) / 0.6), rgb(var(--night) / 0.3) 50%, transparent 100%);
+}
+
+.end .stage::before {
+  background: radial-gradient(ellipse 60% 70% at 4% 26%, rgb(255 247 226 / 0.72), rgb(255 247 226 / 0.3) 55%, transparent 100%);
+}
+
+.end {
+  --ink: var(--plum);
+  color: var(--plum);
+}
+
+.end .links {
+  gap: 1rem 2.4rem;
+  margin-top: 1.8rem;
+}
+
+.end .links a {
+  font-size: clamp(1.5rem, 2.5vw, 2.4rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  background-image: linear-gradient(var(--tulip), var(--tulip));
+}
+
+.end .links a:hover {
+  color: var(--paper);
+}
+
+.again {
+  margin-top: 2rem;
+  font-weight: 500;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 100% 1px;
+}
+
+.again:hover {
+  color: var(--plum);
+  background-size: 100% 3px;
+}
+
+.work .stage {
+  justify-content: center;
+  padding-bottom: 6rem;
+}
+
+.work .words {
+  max-width: min(29rem, 34vw);
+}
+
+.work .stage::before {
+  background: linear-gradient(90deg, rgb(var(--night) / 0.82), rgb(var(--night) / 0.6) 30%, transparent 56%);
+}
+
+.sky .words {
+  max-width: 27rem;
+}
+
+.sky .stage {
+  justify-content: center;
+}
+
+.sky .stage::before {
+  background: linear-gradient(90deg, rgb(var(--night) / 0.78), rgb(var(--night) / 0.5) 34%, transparent 58%);
+}
+
+.stars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  margin-top: 1.4rem;
+  font-weight: 600;
+}
+
+/* While the world runs, words light up from left to right, as if the lantern passed over them. */
+
+.site[data-mode="walk"] .chapter[data-light="off"] .words,
+.site[data-mode="walk"] .chapter:not([data-light]) .words {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.site[data-mode="walk"] .chapter[data-light="moving"] .words {
+  opacity: calc(1 - var(--gone));
+}
+
+.site[data-mode="walk"] .chapter[data-light="moving"] .lit {
+  --edge: calc(var(--lit) * 176% - 22%);
+  color: transparent;
+  background: linear-gradient(97deg, var(--ink) calc(var(--edge) - 44%), var(--ember) calc(var(--edge) - 13%), rgb(255 177 77 / 0) var(--edge));
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.site[data-mode="walk"] .chapter[data-light="moving"] :is(.links, .start, .again) {
+  opacity: calc((var(--lit) - 0.72) / 0.28);
+}
+
+.site[data-mode="walk"] .stars {
+  margin: 0;
+}
+
+.site[data-mode="walk"] .stars li {
+  position: fixed;
+  left: 0;
+  top: 0;
+  padding-top: 0.75rem;
+  white-space: nowrap;
+  opacity: 0;
+  text-shadow: 0 0 0.9rem rgb(var(--night)), 0 0 0.3rem rgb(var(--night));
+  pointer-events: none;
+}
+
+/* Pictures of the scenes, for the time before the world loads and for browsers that can't draw it. */
+
+.still {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transition: opacity 1.3s 0.1s, visibility 0s 1.4s;
+}
+
+.still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.site[data-mode="walk"] .still {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* A picture that isn't displayed isn't downloaded either. */
+.site[data-mode="walk"] .chapter:not(.title) .still {
+  display: none;
+}
+
+.site[data-mode="still"] .chapter,
+.site[data-mode="still"] .stage {
+  height: auto;
+  min-height: 100svh;
+}
+
+.site[data-mode="still"] .stage {
+  position: relative;
+}
+
+.site[data-mode="still"] .stop {
+  top: 0;
+}
+
+.site[data-mode="still"] :is(.play, .controls, .veil, .site > canvas) {
+  display: none;
+}
+
+/* Controls. */
+
+.site > header {
+  position: fixed;
+  z-index: 3;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: max(0.9rem, env(safe-area-inset-top)) calc(var(--gutter) - 0.75rem) 0;
+  color: var(--ink);
+  transition: color 0.6s;
+  pointer-events: none;
+}
+
+.site > header > * {
+  pointer-events: auto;
+}
+
+.home {
+  padding: 0.5rem 0.75rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  text-decoration: none;
+  transition: opacity 0.5s;
+}
+
+.site:not([data-moved]):not([data-mode="still"]) .home:not(:focus-visible) {
+  opacity: 0;
+}
+
+.controls {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.controls button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  transition: background 0.25s, color 0.25s, opacity 0.4s;
+}
+
+.controls button:hover {
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+.controls button[aria-pressed="true"] {
+  color: var(--plum);
+  background: var(--ember);
+}
+
+.controls button:disabled {
+  opacity: 0;
+}
+
+.controls svg {
+  flex: none;
+}
+
+.strings {
+  animation: strum 0.32s linear infinite;
+}
+
+@keyframes strum {
+  50% { transform: translate(0.5px, 0.5px); }
+}
+
+/* The road through the story. */
+
+.road {
+  position: fixed;
+  z-index: 3;
+  right: calc(var(--gutter) * 0.32);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink);
+  transition: color 0.6s, opacity 0.6s;
+}
+
+.road svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.road path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.way {
+  opacity: 0.32;
+}
+
+.walked {
+  stroke: var(--ember);
+  stroke-width: 3;
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--along, 0));
+}
+
+.site[data-ink="dark"] .walked {
+  stroke: var(--tulip);
+}
+
+.road ol {
+  position: relative;
+}
+
+.road a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 28px;
+  height: 34px;
+  text-decoration: none;
+}
+
+.light {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.light::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  transition: transform 0.4s, background 0.4s, box-shadow 0.4s;
+}
+
+[data-passed] .light::before {
+  background: var(--ember);
+}
+
+[aria-current] .light::before {
+  transform: scale(1.9);
+  box-shadow: 0 0 8px 2px rgb(255 160 60 / 0.75);
+}
+
+.site[data-ink="dark"] [data-passed] .light::before {
+  background: var(--tulip);
+}
+
+.label {
+  position: absolute;
+  right: calc(100% + 0.5rem);
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--plum);
+  background: var(--paper);
+  opacity: 0;
+  translate: 0.4rem 0;
+  pointer-events: none;
+  transition: opacity 0.2s, translate 0.2s;
+}
+
+.road a:is(:hover, :focus-visible) .label {
+  opacity: 1;
+  translate: 0 0;
+}
+
+/* Tall windows: the words go under the scene, or over its sky. */
+
+@media (max-aspect-ratio: 23/25) {
+  .stage {
+    padding-right: calc(var(--gutter) + 1.25rem);
+  }
+
+  .stage::before,
+  .name .stage::before,
+  .work .stage::before,
+  .sky .stage::before {
+    background: linear-gradient(transparent 44%, rgb(var(--night) / 0.55) 64%, rgb(var(--night) / 0.86) 100%);
+  }
+
+  .name .stage,
+  .work .stage,
+  .sky .stage {
+    justify-content: flex-end;
+    padding-bottom: clamp(2.5rem, 7svh, 5rem);
+  }
+
+  .work .words {
+    max-width: 33rem;
+  }
+
+  .end .stage::before {
+    background: linear-gradient(rgb(255 247 226 / 0.8), rgb(255 247 226 / 0.45) 34%, transparent 52%);
+  }
+
+  .chapter h2 {
+    font-size: clamp(2.4rem, 11.5vw, 5rem);
+  }
+
+  .road {
+    right: 0.1rem;
+  }
+}
+
+@media (max-width: 46rem) {
+  .controls button {
+    padding: 0.5rem 0.65rem;
+  }
+
+  .controls span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (hover: none) {
+  .label {
+    display: none;
+  }
+}
+
+@media (max-height: 32rem) {
+  .road {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (scripting: none) {
+  .chapter,
+  .stage {
+    height: auto;
+    min-height: 100svh;
+  }
+
+  .stage {
+    position: relative;
+  }
+
+  .play,
+  .controls {
+    display: none !important;
+  }
+}
