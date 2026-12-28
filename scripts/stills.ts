@@ -29,6 +29,10 @@ const folder = new URL("../public/stills/", import.meta.url).pathname;
 const shapes = [
   { name: "wide", viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, quality: 66 },
   { name: "tall", viewport: { width: 414, height: 896 }, deviceScaleFactor: 2, quality: 62 },
+  // Only the first picture comes in these shapes too. Each is the narrowest window that shows it.
+  { name: "desk", viewport: { width: 1440, height: 1280 }, deviceScaleFactor: 1, quality: 62, first: true },
+  { name: "square", viewport: { width: 1160, height: 1440 }, deviceScaleFactor: 1, quality: 62, first: true },
+  { name: "tablet", viewport: { width: 720, height: 1190 }, deviceScaleFactor: 1.6, quality: 62, first: true },
 ];
 /** Seconds to wait in a chapter before the photo, where its scene needs time to unfold. */
 const patience: Record<string, number> = { "prime-source": 8.5, contact: 6 };
@@ -51,8 +55,11 @@ function studio() {
       return drawing ? draw.apply(this, input) : undefined;
     };
   }
+  const shown = window.requestAnimationFrame.bind(window);
   let waiting: FrameRequestCallback[] = [];
   let now = performance.now();
+  // The world measures how long a frame takes, and here it should always find that there's time for its best look.
+  performance.now = () => now;
   window.requestAnimationFrame = (callback) => waiting.push(callback);
   const step = (ms: number) => {
     now += ms;
@@ -69,6 +76,8 @@ function studio() {
       drawing = true;
       step(16);
       drawing = false;
+      // The photo waits until the browser has put the new frame on the page.
+      return new Promise<void>((done) => shown(() => shown(() => done())));
     },
   });
 }
@@ -82,28 +91,31 @@ async function open(options: object) {
   await page.waitForSelector('.site[data-mode="walk"]', { timeout: 60_000 });
   await page.addStyleTag({ content: "main, header, .road, nextjs-portal { visibility: hidden !important; }" });
   return async (chapter: string) => {
-    await page.evaluate(([id, seconds]) => (window as unknown as { photo(id: string, seconds: number): void }).photo(id as string, seconds as number), [chapter, patience[chapter] ?? 4]);
+    await page.evaluate(([id, seconds]) => (window as unknown as { photo(id: string, seconds: number): Promise<void> }).photo(id as string, seconds as number), [chapter, patience[chapter] ?? 4]);
     return page.screenshot({ type: "png", timeout: 60_000 });
   };
 }
 
 await mkdir(folder, { recursive: true });
 const wanted = process.argv.slice(2);
-await Promise.all([
-  ...shapes.map(async ({ name, quality, ...options }) => {
+const jobs = [
+  ...shapes.map(({ name, quality, first, ...options }) => async () => {
+    if (first && wanted.length && !wanted.includes("title")) return;
     const take = await open(options);
     const page = await fetch(site).then((response) => response.text());
-    const chapters = [...page.matchAll(/data-chapter="([\w-]+)"/g)].map(([, id]) => id);
+    const chapters = first ? ["title"] : [...page.matchAll(/data-chapter="([\w-]+)"/g)].map(([, id]) => id);
     for (const chapter of wanted.length ? chapters.filter((id) => wanted.includes(id)) : chapters) {
       const file = await sharp(await take(chapter)).webp({ quality, effort: 6 }).toBuffer();
       await writeFile(`${folder}${chapter}-${name}.webp`, file);
       console.log(`${chapter}-${name}.webp ${Math.round(file.length / 1024)} KB`);
     }
   }),
-  (async () => {
+  async () => {
     if (wanted.length && !wanted.includes("title")) return;
     const take = await open({ viewport: { width: 1200, height: 630 } });
     await sharp(await take("title")).jpeg({ quality: 84, mozjpeg: true }).toFile(new URL("../src/app/opengraph-image.jpg", import.meta.url).pathname);
-  })(),
-]);
+  },
+];
+// Two at a time, so that a small computer can keep up.
+while (jobs.length) await Promise.all(jobs.splice(0, 2).map((job) => job()));
 await browser.close();

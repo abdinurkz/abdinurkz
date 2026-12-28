@@ -81,10 +81,13 @@ function border(g: Paint, x: number, y: number, w: number, h: number, count: num
 function fleck(g: Paint, w: number, h: number, amount: number) {
   const image = g.getImageData(0, 0, w, h);
   const d = image.data;
+  const size = amount / 2 ** 32;
   let seed = 7;
   for (let i = 0; i < d.length; i += 4) {
-    seed = (seed * 16807) % 2147483647;
-    const n = (seed / 2147483647 - 0.5) * amount;
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    const n = seed * size;
     d[i] += n;
     d[i + 1] += n;
     d[i + 2] += n;

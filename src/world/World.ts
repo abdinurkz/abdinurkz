@@ -17,7 +17,7 @@ import { Land, layoutFor, YURT_RADIUS } from "./land";
 import { createAppleTree, Eagle } from "./life";
 import { clamp, damp, lerp, smoothstep } from "./math";
 import { Name } from "./name";
-import type { Plan } from "./plan";
+import { restOf, type Plan } from "./plan";
 import type { Fire } from "./props";
 import { Governor, type Quality } from "./quality";
 import { Screen } from "./screen";
@@ -60,6 +60,10 @@ const NEAR_FIELD = 25;
 const FAR_FIELD = 84;
 /** Sights further along the road than this are neither drawn nor moved, in metres. */
 const SEEN_FROM = 50;
+/** Windows narrower than this, as a share of their height, are framed as tall ones. The styles of the page use the same number. */
+const TALL = 1.1;
+/** The most milliseconds that a frame may take for the page to show 60 of them in a second. */
+const BUDGET = 16;
 
 /** The whole scene. Each frame is drawn from one number: how far the story has come. */
 export class World {
@@ -96,7 +100,7 @@ export class World {
   private readonly shadowPatch: Mesh;
   private readonly motes: ReturnType<typeof createMotes>;
   private readonly pointScale = { value: 1000 };
-  private readonly governor = new Governor();
+  private readonly governor: Governor;
   private readonly vignette = new VignetteEffect({ offset: 0.24, darkness: 0.52 });
   private readonly skies: { hour: number; texture: Texture }[] = [];
   /** What can't be seen from inside the yurt. */
@@ -104,7 +108,7 @@ export class World {
   /** The yurt and the fires stay out of the first view. */
   private readonly reveal: number;
   private readonly boulder: Mesh;
-  private readonly size = { width: 1, height: 1, ratio: 1 };
+  private readonly size = { width: 1, height: 1 };
   private readonly ray = new Raycaster();
   private readonly v = new Vector3();
   private readonly w = new Vector3();
@@ -132,12 +136,15 @@ export class World {
 
   private constructor(private readonly options: WorldOptions, atmosphere: Atmosphere, private readonly nur: Nur, private readonly name: Name, kit: Kit) {
     const { quality, plan, fires } = options;
+    this.governor = new Governor(quality);
     this.atmosphere = atmosphere;
     atmosphere.uniforms.uNoise.value = noiseTexture();
     this.renderer = new WebGLRenderer({ canvas: options.canvas, antialias: false, stencil: false, powerPreference: "high-performance" });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.info.autoReset = false;
+    // Asking for the errors of a shader makes the page wait for it.
+    this.renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
 
     const land = (this.land = new Land(layoutFor(fires.length)));
     const ground = (this.landUniforms = landUniforms(land, name.shadow));
@@ -215,6 +222,46 @@ export class World {
     this.composer = new EffectComposer(this.renderer, { frameBufferType: HalfFloatType, multisampling: quality.samples });
     this.composer.addPass(new RenderPass(scene, this.camera));
     this.composer.addPass(new EffectPass(this.camera, this.bloom, new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }), this.vignette, grain));
+    // The glow is soft, so half of the pixels are enough for it.
+    this.bloom.luminancePass.resolution.scale = 0.5;
+    // Nothing reads the depth of the finished scene, and keeping it is slow on some graphics chips.
+    Object.assign(this.composer.inputBuffer, { resolveDepthBuffer: false, storeMultisampledDepthBuffer: false });
+  }
+
+  /**
+   * Gets everything ready behind the first picture, so that nothing has to stop and load on the way. It also finds
+   * out how fast this device is, on the scenes that take the most work.
+   */
+  async prepare() {
+    const { renderer, scene, camera, composer, governor } = this;
+    const stops = this.options.plan.beats.map(restOf);
+    const breathe = () => new Promise((resume) => setTimeout(resume));
+    this.set(stops[stops.length - 1], 0);
+    renderer.setRenderTarget(composer.inputBuffer);
+    const compiled = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    await compiled;
+    for (const stop of stops.toReversed()) {
+      this.frame(stop, 0);
+      await breathe();
+      while (this.measure(stop) > BUDGET && governor.lower()) {
+        this.applyStep();
+        await breathe();
+      }
+    }
+  }
+
+  /** The milliseconds that a whole frame takes, with the work of the graphics chip. */
+  private measure(time: number) {
+    const gl = this.renderer.getContext();
+    const once = () => {
+      const from = performance.now();
+      this.frame(time, 0);
+      // Reading a pixel makes the browser wait until the frame is drawn.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      return performance.now() - from;
+    };
+    return Math.min(once(), once());
   }
 
   /** Small blurred copies of the sky for reflections on brass and glass, one for each part of the night. */
@@ -230,8 +277,8 @@ export class World {
   }
 
   resize(width: number, height: number, ratio: number) {
-    Object.assign(this.size, { width, height, ratio });
-    const tall = width / height < 0.92;
+    Object.assign(this.size, { width, height });
+    const tall = width / height < TALL;
     this.name.arrange(tall, this.landUniforms.uLettersBox.value);
     this.director.frame({ tall, aspect: width / height, nameWidth: this.name.width, nameTall: this.name.tall });
     this.boulder.position.copy(this.director.boulder);
@@ -239,21 +286,29 @@ export class World {
     const spread = tall ? 0.72 : 1;
     this.constellation.scale.set(spread, 1, spread);
     this.constellation.updateMatrixWorld();
-    this.applyRatio();
+    this.governor.fit(ratio);
+    this.applyStep();
   }
 
-  private applyRatio() {
-    const { width, height, ratio } = this.size;
-    const pixels = Math.min(ratio, this.options.quality.pixels) * lerp(0.62, 1, (this.governor.level - 0.35) / 0.65);
+  private applyStep() {
+    const { pixels, samples, plants } = this.governor.step;
     this.renderer.setPixelRatio(pixels);
-    this.composer.setSize(width, height, false);
-    for (const { field } of this.fields) field.geometry.instanceCount = Math.round(field.userData.full * this.governor.level);
+    this.composer.multisampling = samples;
+    this.composer.setSize(this.size.width, this.size.height, false);
+    for (const { field } of this.fields) field.geometry.instanceCount = Math.round(field.userData.full * plants);
   }
 
   /** Draws one frame. `time` is the place in the story and `dt` the seconds since the last frame. */
   frame(time: number, dt: number) {
-    if (dt > 0 && this.governor.sample(dt * 1000)) this.applyRatio();
+    if (dt > 0 && this.governor.sample(dt * 1000)) this.applyStep();
     const step = Math.min(dt, 0.1);
+    this.set(time, step);
+    this.renderer.info.reset();
+    this.composer.render(step);
+  }
+
+  /** Moves everything to its place at this point in the story. */
+  private set(time: number, step: number) {
     this.time += step;
     const { atmosphere, nur } = this;
     const u = atmosphere.uniforms;
@@ -301,8 +356,6 @@ export class World {
     this.listen(m);
 
     this.vignette.darkness = lerp(0.52, 0.12, m.spring);
-    this.renderer.info.reset();
-    this.composer.render(step);
   }
 
   private placeNur(m: Moment, dt: number) {
@@ -424,6 +477,7 @@ export class World {
         u.uReach.value[slot++] = power > 0.01 ? spread : 0;
         if (power > 0.01) fires.push(fire);
       }
+    u.uFires.value = u.uBeacons.value.findLastIndex((beacon, i) => beacon.w > 0.001 || u.uReach.value[i] > 0) + 1;
     if (m.hearth > 0.01) fires.push(this.yurt.fire);
     const pull = ({ place, power }: Fire) => power / (4 + (place.x - nur.position.x) ** 2 + (place.z - nur.position.z) ** 2);
     fires.sort((a, b) => pull(b) - pull(a));

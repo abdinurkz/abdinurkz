@@ -1,6 +1,6 @@
 import {
   CanvasTexture, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, LatheGeometry, Mesh, PlaneGeometry, SRGBColorSpace,
-  Vector2, Vector3,
+  Vector2, Vector3, type BufferGeometry,
 } from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Atmosphere } from "./atmosphere";
@@ -11,9 +11,12 @@ import { prop, TONES, type Fire } from "./props";
 
 export type BannerStyle = { mark: string; cloth: string; ink: string };
 
+let ball: BufferGeometry | null = null;
+
 /** A rounded field stone. */
 function stone(radius: number, seed: number) {
-  const g = mergeVertices(new IcosahedronGeometry(1, 4).deleteAttribute("uv").deleteAttribute("normal"));
+  ball ??= mergeVertices(new IcosahedronGeometry(1, 4).deleteAttribute("uv").deleteAttribute("normal"));
+  const g = ball.clone();
   const p = g.getAttribute("position");
   const v = new Vector3();
   for (let i = 0; i < p.count; i++) {

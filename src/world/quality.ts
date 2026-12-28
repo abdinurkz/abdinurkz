@@ -1,4 +1,4 @@
-/** How much of the world to draw. The amounts are set for each kind of device and then adjusted to its speed. */
+/** How much of the world to build. It is chosen once, for each kind of device. */
 export type Quality = {
   /** The most device pixels to draw for each CSS pixel. */
   pixels: number;
@@ -18,13 +18,13 @@ export type Quality = {
 };
 
 export const QUALITY = {
-  high: { pixels: 2, samples: 4, grass: 58000, farGrass: 46000, feathers: 2400, tulips: 1700, fur: 20, step: 0.5, detail: 1, shadow: 2048, motes: 110, sparks: 46, texture: 1 },
+  high: { pixels: 2, samples: 4, grass: 58000, farGrass: 46000, feathers: 2400, tulips: 1700, fur: 20, step: 0.5, detail: 1, shadow: 1536, motes: 110, sparks: 46, texture: 1 },
   medium: { pixels: 1.6, samples: 2, grass: 30000, farGrass: 26000, feathers: 1300, tulips: 1000, fur: 13, step: 0.75, detail: 0.7, shadow: 1024, motes: 60, sparks: 30, texture: 0.75 },
   low: { pixels: 1.3, samples: 0, grass: 15000, farGrass: 14000, feathers: 700, tulips: 560, fur: 9, step: 1, detail: 0.5, shadow: 1024, motes: 36, sparks: 20, texture: 0.5 },
 } satisfies Record<string, Quality>;
 export type Tier = keyof typeof QUALITY;
 
-/** A first guess from what the browser tells us. The world lowers it by itself if frames come too slowly. */
+/** A first guess from what the browser tells us. The world then measures how fast the device really is. */
 export function guessTier(): Tier {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
   const cores = navigator.hardwareConcurrency ?? 8;
@@ -34,41 +34,80 @@ export function guessTier(): Tier {
   return "high";
 }
 
-/** Keeps the frame rate up by drawing fewer pixels and fewer plants when a device falls behind. */
+/** What can change at any time: the pixels drawn for each CSS pixel, the samples that smooth each one, and the share of the plants. */
+export type Step = { pixels: number; samples: number; plants: number };
+
+/** From the best looking to the quickest. Extra-sharp screens give up pixels first, and then the grass and the smoothing go before the sharpness. */
+const ladder: Step[] = [
+  { pixels: 1.5, samples: 4, plants: 1 },
+  { pixels: 1.5, samples: 2, plants: 0.9 },
+  { pixels: 1.25, samples: 2, plants: 0.85 },
+  { pixels: 1, samples: 2, plants: 0.75 },
+  { pixels: 0.86, samples: 2, plants: 0.65 },
+  { pixels: 0.74, samples: 2, plants: 0.5 },
+  { pixels: 0.62, samples: 2, plants: 0.4 },
+];
+const cost = ({ pixels, samples, plants }: Step) => pixels ** 2 * (1 + 0.12 * samples) * (0.8 + 0.2 * plants);
+
+/** The steps that make a difference on a screen with this many device pixels for each CSS pixel. */
+function stepsFor({ pixels, samples }: Quality, ratio: number) {
+  const steps: Step[] = [{ pixels: Math.min(pixels, ratio), samples, plants: 1 }];
+  for (const step of ladder) {
+    const next = { pixels: Math.min(step.pixels, steps[0].pixels), samples: Math.min(step.samples, samples), plants: step.plants };
+    if (cost(next) < cost(steps[steps.length - 1]) * 0.9) steps.push(next);
+  }
+  return steps;
+}
+
+/** Keeps the walk smooth by drawing less on a device that falls behind. */
 export class Governor {
-  /** From 1, everything, down to 0.35. */
-  level = 1;
+  private steps: Step[];
+  private index = 0;
   private slow = 0;
-  private quick = 0;
   private average = 16;
-  /** The level and the speed before the last cut. */
-  private before: { level: number; ms: number } | null = null;
+  /** Where the last run of cuts began, and how long a frame took there. */
+  private before: { index: number; ms: number } | null = null;
   private settled = false;
 
-  /** Takes the length of a frame in milliseconds, and says if the level changed. */
+  constructor(private readonly quality: Quality) {
+    this.steps = stepsFor(quality, 1);
+  }
+
+  get step() {
+    return this.steps[this.index];
+  }
+
+  /** Call it when the page moves to another screen, or when its zoom changes. */
+  fit(ratio: number) {
+    this.steps = stepsFor(this.quality, ratio);
+    this.index = Math.min(this.index, this.steps.length - 1);
+  }
+
+  /** Goes one step down, if there is one. */
+  lower() {
+    if (this.index === this.steps.length - 1) return false;
+    this.index++;
+    return true;
+  }
+
+  /** Takes the time from one frame to the next in milliseconds, and says if the step changed. */
   sample(ms: number) {
     // A long gap means that the tab was hidden or the page was busy, not that drawing is slow.
     if (ms > 250 || this.settled) return false;
     this.average += (ms - this.average) * 0.06;
     this.slow = ms > 23 ? this.slow + 1 : Math.max(0, this.slow - 0.5);
-    this.quick = ms < 17.5 ? this.quick + 1 : 0;
-    if (this.slow > 40 && this.level > 0.35) {
-      this.slow = 0;
-      if (this.before && this.level < 0.7 && this.average > this.before.ms * 0.93) {
-        // Drawing less did not help, so something else sets the pace, such as a battery saver.
-        this.level = this.before.level;
-        this.settled = true;
-        return true;
-      }
-      this.before ??= { level: this.level, ms: this.average };
-      this.level = Math.max(0.35, this.level * 0.82);
+    if (this.slow < 45) return false;
+    this.slow = 0;
+    this.before ??= { index: this.index, ms: this.average };
+    const last = this.index === this.steps.length - 1;
+    // Three steps take away half of the work. If that changes nothing, something else sets the pace, such as a battery saver.
+    if ((last || this.index - this.before.index >= 3) && this.average > this.before.ms * 0.93) {
+      this.index = this.before.index;
+      this.settled = true;
       return true;
     }
-    if (this.quick > 900 && this.level < 1) {
-      this.level = Math.min(1, this.level * 1.12);
-      this.quick = 0;
-      return true;
-    }
-    return false;
+    if (last) return false;
+    this.index++;
+    return true;
   }
 }

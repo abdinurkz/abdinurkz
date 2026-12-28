@@ -64,6 +64,8 @@ export class Atmosphere {
     uBeacons: { value: Array.from({ length: MAX_BEACONS }, () => new Vector4(0, 0, 0, 0)) },
     /** How far each beacon's light has spread, in metres. */
     uReach: { value: new Array<number>(MAX_BEACONS).fill(0) },
+    /** How many beacons there are to look at: the last one that burns, and all before it. */
+    uFires: { value: 0 },
     uHero: { value: new Vector3() },
     uPointer: { value: new Vector4(0, 0, 0, 0) },
     uNoise: { value: null as Texture | null },
@@ -108,6 +110,7 @@ export const atmosphereGLSL = /* glsl */ `
   uniform vec3 uLanternColor;
   uniform vec4 uBeacons[${MAX_BEACONS}];
   uniform float uReach[${MAX_BEACONS}];
+  uniform int uFires;
   uniform vec3 uHero;
   uniform vec4 uPointer;
 
@@ -126,6 +129,7 @@ export const atmosphereGLSL = /* glsl */ `
     float inside = 0.0;
     float edge = 0.0;
     for (int i = 0; i < ${MAX_BEACONS}; i++) {
+      if (i >= uFires) break;
       float r = uReach[i];
       if (r < 0.05) continue;
       float d = distance(p.xz, uBeacons[i].xz);
@@ -142,6 +146,7 @@ export const atmosphereGLSL = /* glsl */ `
     float dl = length(toLantern);
     light += uLanternColor * uLantern.w * 1.5 * (0.35 + 0.65 * max(dot(n, toLantern / dl), 0.0)) / (0.6 + dl * dl * 0.55);
     for (int i = 0; i < ${MAX_BEACONS}; i++) {
+      if (i >= uFires) break;
       float power = uBeacons[i].w;
       if (power < 0.01) continue;
       vec3 to = uBeacons[i].xyz - p;

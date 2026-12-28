@@ -17,6 +17,12 @@
 html {
   background: #1a0f2e;
   -webkit-text-size-adjust: 100%;
+  /* The road on the right shows how far along the reader is, and its stops are links. */
+  scrollbar-width: none;
+}
+
+html:has(.site[data-mode="still"]) {
+  scrollbar-width: auto;
 }
 
 body {
@@ -84,6 +90,11 @@ ol {
 
 .site > canvas {
   touch-action: pan-y;
+}
+
+/* While it loads, the world goes through every scene once. */
+.site[data-mode="loading"] > canvas {
+  visibility: hidden;
 }
 
 .veil {
@@ -201,7 +212,7 @@ ol {
   max-width: 27rem;
 }
 
-@media (min-aspect-ratio: 23/25) {
+@media (min-aspect-ratio: 11/10) {
   [data-words="right"] .words {
     width: min(30rem, 42vw);
     margin-left: auto;
@@ -417,6 +428,11 @@ ol {
   object-fit: cover;
 }
 
+/* The world puts the name at the same height in every window. */
+.title .still img {
+  object-position: 50% 42%;
+}
+
 .site[data-mode="walk"] .still {
   opacity: 0;
   visibility: hidden;
@@ -626,9 +642,13 @@ ol {
 
 /* Tall windows: the words go under the scene, or over its sky. */
 
-@media (max-aspect-ratio: 23/25) {
+@media (max-aspect-ratio: 11/10) {
   .stage {
     padding-right: calc(var(--gutter) + 1.25rem);
+  }
+
+  .title .still img {
+    object-position: 50% 37%;
   }
 
   .stage::before,
@@ -686,6 +706,10 @@ ol {
   .road {
     display: none;
   }
+
+  html {
+    scrollbar-width: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -698,6 +722,10 @@ ol {
 }
 
 @media (scripting: none) {
+  html {
+    scrollbar-width: auto;
+  }
+
   .chapter,
   .stage {
     height: auto;

@@ -90,6 +90,8 @@ function field(
   });
   const mesh = new Mesh(geometry, material) as unknown as Field;
   mesh.frustumCulled = false;
+  // Grass is quick to draw and hides much of what is behind it, so it goes first and the ground, mountains and sky go last.
+  mesh.renderOrder = -1;
   mesh.name = name;
   mesh.userData.full = count;
   return mesh;

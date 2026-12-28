@@ -120,18 +120,20 @@ export class Name extends Group {
         const position = child.geometry.getAttribute("position");
         const index = child.geometry.index!;
         const m = child.matrixWorld.elements;
+        const corner = (v: number) => {
+          const [x, y, z] = [position.getX(v), position.getY(v), position.getZ(v)];
+          const wx = m[0] * x + m[4] * y + m[8] * z + m[12] - this.position.x;
+          const wy = m[1] * x + m[5] * y + m[9] * z + m[13] - this.position.y;
+          return [256 + wx * sx, 128 - wy * sy];
+        };
         g.beginPath();
         for (let i = 0; i < index.count; i += 3) {
-          for (let k = 0; k < 3; k++) {
-            const v = index.getX(i + k);
-            const [x, y, z] = [position.getX(v), position.getY(v), position.getZ(v)];
-            const wx = m[0] * x + m[4] * y + m[8] * z + m[12] - this.position.x;
-            const wy = m[1] * x + m[5] * y + m[9] * z + m[13] - this.position.y;
-            const [px, py] = [256 + wx * sx, 128 - wy * sy];
-            if (k === 0) g.moveTo(px, py);
-            else g.lineTo(px, py);
-          }
-          g.closePath();
+          const [[ax, ay], [bx, by], [cx, cy]] = [0, 1, 2].map((k) => corner(index.getX(i + k)));
+          // The front of the letter is enough for its outline.
+          if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax) >= 0) continue;
+          g.moveTo(ax, ay);
+          g.lineTo(bx, by);
+          g.lineTo(cx, cy);
         }
         g.fill("nonzero");
       });

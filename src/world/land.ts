@@ -52,9 +52,9 @@ export class Land {
     return Math.atan2(dx, -0.8);
   }
 
-  height(x: number, z: number) {
+  /** `road` is where the road runs at this Z, for loops that already know it. */
+  height(x: number, z: number, road = this.roadX(-z)) {
     const s = -z;
-    const road = this.roadX(s);
     const off = Math.abs(x - road);
     const { yurt, summit } = this.layout;
     let h = fbm(x * 0.021 + 3.1, z * 0.021, 3) * 4.4 + noise(x * 0.12, z * 0.12) * 0.22;
@@ -77,9 +77,11 @@ export class Land {
   heightTexture(w: number, h: number) {
     const { x0, x1, z0, z1 } = this.bounds;
     const data = new Uint16Array(w * h);
-    for (let j = 0; j < h; j++)
-      for (let i = 0; i < w; i++)
-        data[j * w + i] = DataUtils.toHalfFloat(this.height(x0 + ((i + 0.5) / w) * (x1 - x0), z0 + ((j + 0.5) / h) * (z1 - z0)));
+    for (let j = 0; j < h; j++) {
+      const z = z0 + ((j + 0.5) / h) * (z1 - z0);
+      const road = this.roadX(-z);
+      for (let i = 0; i < w; i++) data[j * w + i] = DataUtils.toHalfFloat(this.height(x0 + ((i + 0.5) / w) * (x1 - x0), z, road));
+    }
     const texture = new DataTexture(data, w, h, RedFormat, HalfFloatType);
     texture.magFilter = texture.minFilter = LinearFilter;
     texture.wrapS = texture.wrapT = ClampToEdgeWrapping;

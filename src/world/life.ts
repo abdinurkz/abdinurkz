@@ -213,13 +213,16 @@ export function createAppleTree(atmosphere: Atmosphere, detail: number) {
       totalEmissiveRadiance += diffuseColor.rgb * uSunColor * vec3(1.0, 0.78, 0.7) * (0.05 + through * 0.24);`,
   });
   const puffs = new InstancedMesh(puff, blossom, ends.length);
-  const matrix = new Matrix4();
   const quaternion = new Quaternion();
-  ends.forEach(({ at, size }, i) => {
-    quaternion.setFromAxisAngle(new Vector3(rnd() - 0.5, 1, rnd() - 0.5).normalize(), rnd() * 6.28);
-    matrix.compose(at, quaternion, new Vector3(size, size * 0.86, size));
-    puffs.setMatrixAt(i, matrix);
-  });
+  // The nearest ones are drawn first, seen from the last view of the story, so that they hide the rest from the start.
+  const front = new Vector3(0.5, 0, -0.87);
+  ends
+    .map(({ at, size }) => {
+      quaternion.setFromAxisAngle(new Vector3(rnd() - 0.5, 1, rnd() - 0.5).normalize(), rnd() * 6.28);
+      return { near: at.dot(front), matrix: new Matrix4().compose(at, quaternion, new Vector3(size, size * 0.86, size)) };
+    })
+    .sort((a, b) => b.near - a.near)
+    .forEach(({ matrix }, i) => puffs.setMatrixAt(i, matrix));
   puffs.castShadow = true;
   puffs.receiveShadow = true;
   tree.add(puffs);
@@ -244,6 +247,7 @@ export function createAppleTree(atmosphere: Atmosphere, detail: number) {
     count,
   );
   const tint = new Color();
+  const matrix = new Matrix4();
   for (let i = 0; i < count; i++) {
     const { at, size } = ends[Math.floor(rnd() * ends.length)];
     const [a, b] = [rnd() * 6.28, Math.acos(rnd() * 2 - 1)];

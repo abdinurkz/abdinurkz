@@ -161,7 +161,9 @@ export class Director {
 
     // The first view fits the name into the window. Nur stands on a rock in front of it, at the same place in every window.
     const half = f.nameWidth / 2 + SIGN_GAP;
-    const opening = { across: f.nameWidth * pick(1.4, 1.16), fov: 34, x: -half + f.nameWidth * pick(0.095, 0) };
+    /** On two rows the name is tall, so a window that isn't has to show more of the land beside it. */
+    const roomFor = (metres: number, rows: number) => pick(metres, Math.max(metres, f.nameTall * rows * f.aspect));
+    const opening = { across: roomFor(f.nameWidth * pick(1.4, 1.16), 1.82), fov: 34, x: -half + f.nameWidth * pick(0.095, 0) };
     const away = wide(opening.fov, opening.across);
     // Where Nur stands in each chapter: metres along the road, metres to the right of it, and a direction.
     const walk: [number, number, boolean?][] = [];
@@ -172,7 +174,8 @@ export class Director {
       aside.push([beat.start, x], [beat.end, x]);
       this.stances.push({ from: beat.start, to: beat.end, yaw });
     };
-    const perch = pick({ s: -away * 0.543, x: opening.x + 0.4 * opening.across * 0.457 }, { s: -14, x: -f.nameWidth * 0.32 });
+    const near0 = pick(0.543, 0.36);
+    const perch = { s: -away * near0, x: opening.x + pick(0.4, 0.37) * opening.across * (1 - near0) };
     this.boulder.set(perch.x, land.height(perch.x, -perch.s), -perch.s);
     stop(title, perch.s, perch.x, pick(-0.3, -0.12));
     stop(name, pick(-1.15, -3.6), pick(-0.55, -2.5), pick(-0.5, -0.45));
@@ -201,12 +204,14 @@ export class Director {
     const add = (at: number, shot: Shot, pass?: boolean) => keys.push({ at, shot, pass });
     const near = (x: number, y: number, z: number) => () => [this.nurAt.x + x, this.nurAt.y + y, this.nurAt.z + z] as [number, number, number];
     const name0 = { target: [opening.x, f.nameTall * 0.52, 0] as [number, number, number], fov: opening.fov, at: pick([0, 0.16], [0, 0.26]) as [number, number] };
-    add(title.start, { ...name0, turn: 0.05, rise: pick(-0.034, -0.02), far: away });
-    add(title.end, { ...name0, turn: 0.02, rise: pick(-0.036, -0.02), far: away * 0.96 });
+    // The camera stays just above the grass, however far back it has to stand.
+    const low = pick((0.8 - name0.target[1]) / away, -0.02);
+    add(title.start, { ...name0, turn: 0.05, rise: low, far: away });
+    add(title.end, { ...name0, turn: 0.02, rise: low, far: away * 0.96 });
 
     const lit = f.nameWidth * pick(0.21, 0.5);
-    add(name.start, { target: [-SIGN_GAP - lit + pick(1.3, 0.9), pick(1.7, 2), 0.4], turn: pick(0.3, 0.16), rise: 0.0, far: wide(pick(50, 38), lit * 2 + pick(10.8, 3.4)), fov: pick(50, 38), at: pick([0.3, -0.26], [0, 0.24]) });
-    add(name.end, { target: [-SIGN_GAP - lit + pick(1.5, 1.1), pick(1.7, 2), 0.4], turn: pick(0.18, 0.1), rise: 0.0, far: wide(pick(50, 38), lit * 2 + pick(10, 3)), fov: pick(50, 38), at: pick([0.3, -0.26], [0, 0.24]) });
+    add(name.start, { target: [-SIGN_GAP - lit + pick(1.3, 0.9), pick(1.7, 2), 0.4], turn: pick(0.3, 0.16), rise: 0.0, far: wide(pick(50, 38), roomFor(lit * 2 + pick(10.8, 3.4), 2.3)), fov: pick(50, 38), at: pick([0.3, -0.26], [0, 0.24]) });
+    add(name.end, { target: [-SIGN_GAP - lit + pick(1.5, 1.1), pick(1.7, 2), 0.4], turn: pick(0.18, 0.1), rise: 0.0, far: wide(pick(50, 38), roomFor(lit * 2 + pick(10, 3), 2.25)), fov: pick(50, 38), at: pick([0.3, -0.26], [0, 0.24]) });
 
     fires.forEach((beat, i) => {
       const side = this.sides[i];

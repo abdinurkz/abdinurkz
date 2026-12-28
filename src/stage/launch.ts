@@ -31,6 +31,8 @@ export async function launch({ canvas, veil, road, plan, name, fires, works, sta
     return { texture, tint };
   });
   const world = await World.create({ canvas, plan, name, fires, stars, pictures, quality: QUALITY[guessTier()] });
+  world.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio || 1);
+  await world.prepare();
   const journey = new Journey(world, plan, { canvas, veil, road }, onChange);
   journey.run();
   return journey;

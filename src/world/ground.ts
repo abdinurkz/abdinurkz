@@ -86,7 +86,10 @@ export function createGround(land: Land, atmosphere: Atmosphere, uniforms: LandU
 
   const position: number[] = [];
   const index: number[] = [];
-  for (const z of zs) for (const x of xs) position.push(x, land.height(x, z), z);
+  for (const z of zs) {
+    const road = land.roadX(-z);
+    for (const x of xs) position.push(x, land.height(x, z, road), z);
+  }
   for (let j = 0; j < zs.length - 1; j++)
     for (let i = 0; i < xs.length - 1; i++) {
       const a = j * xs.length + i;
@@ -134,6 +137,7 @@ export function createGround(land: Land, atmosphere: Atmosphere, uniforms: LandU
   });
   const mesh = new Mesh(geometry, material);
   mesh.name = "ground";
+  mesh.renderOrder = 1;
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -244,6 +248,7 @@ export function createMountains(land: Land, atmosphere: Atmosphere, detail: numb
   });
   const mesh = new Mesh(geometry, material);
   mesh.name = "mountains";
+  mesh.renderOrder = 2;
   mesh.frustumCulled = false;
   return mesh;
 }

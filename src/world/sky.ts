@@ -133,7 +133,7 @@ export function createSky(atmosphere: Atmosphere) {
   });
   const dome = new Mesh(new SphereGeometry(500, 48, 32), material);
   dome.frustumCulled = false;
-  dome.renderOrder = -10;
+  dome.renderOrder = 3;
   dome.name = "sky";
   return dome;
 }
