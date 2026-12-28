@@ -62,8 +62,8 @@ const FAR_FIELD = 84;
 const SEEN_FROM = 50;
 /** Windows narrower than this, as a share of their height, are framed as tall ones. The styles of the page use the same number. */
 const TALL = 1.1;
-/** The most milliseconds that drawing may take. A screen shows 60 frames a second, so this leaves 2 of its 16 for the rest of the page. */
-const BUDGET = 14.5;
+/** The most milliseconds that a frame may take, for 60 of them in a second with a little room for the rest of the page. */
+const BUDGET = 15;
 
 /** The whole scene. Each frame is drawn from one number: how far the story has come. */
 export class World {
@@ -231,41 +231,40 @@ export class World {
 
   /**
    * Gets everything ready behind the first picture, so that nothing has to stop and load on the way. It also finds
-   * out how fast this device is, on the scenes that take the most work.
+   * out how fast this device is.
    */
   async prepare() {
     const { renderer, scene, camera, composer, governor } = this;
     const stops = this.options.plan.beats.map(restOf);
-    this.set(stops[stops.length - 1], 0);
+    const last = stops[stops.length - 1];
+    this.set(last, 0);
     renderer.setRenderTarget(composer.inputBuffer);
     const compiled = renderer.compileAsync(scene, camera);
     renderer.setRenderTarget(null);
     await compiled;
-    for (const stop of stops.toReversed()) {
-      // A slow frame gets a second chance, because at first a scene still has things to load.
-      while ((await this.measure(stop)) > BUDGET && (await this.measure(stop)) > BUDGET && governor.lower()) this.applyStep();
+    for (const stop of stops) {
+      this.frame(stop, 0);
+      await new Promise((resume) => setTimeout(resume));
     }
+    // The last scene is the one with the most to draw.
+    governor.aim(this.measure(last), BUDGET);
+    this.applyStep();
+    this.frame(stops[0], 0);
   }
 
-  /** Draws a frame, and says how many milliseconds of work it was. */
-  private async measure(time: number) {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    // Some browsers tell how long the graphics chip was busy. In the others, the time of the whole frame has to do.
-    const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
-    const query = timer && gl.createQuery();
-    const from = performance.now();
-    if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
-    this.frame(time, 0);
-    if (query) gl.endQuery(timer.TIME_ELAPSED_EXT);
-    // Reading a pixel makes the browser wait until the frame is drawn.
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    const whole = performance.now() - from;
-    await new Promise((resume) => setTimeout(resume));
-    if (!query) return whole;
-    const known = gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE) && !gl.getParameter(timer.GPU_DISJOINT_EXT);
-    const busy = known ? gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6 : whole;
-    gl.deleteQuery(query);
-    return Math.min(busy, whole);
+  /** The milliseconds that a frame takes when many of them follow each other, as they do on the walk. */
+  private measure(time: number) {
+    const gl = this.renderer.getContext();
+    const run = (frames: number) => {
+      const from = performance.now();
+      for (let i = 0; i < frames; i++) this.frame(time, 0);
+      // Reading a pixel makes the browser wait until everything is drawn.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      return (performance.now() - from) / frames;
+    };
+    // A graphics chip that had little to do takes a moment to get up to speed.
+    for (let i = 0, spent = 0; i < 4 && spent < 120; i++) spent += run(2) * 2;
+    return run(4);
   }
 
   /** Small blurred copies of the sky for reflections on brass and glass, one for each part of the night. */

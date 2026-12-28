@@ -59,13 +59,20 @@ function stepsFor({ pixels, samples }: Quality, ratio: number) {
   return steps;
 }
 
+/** Frames come this many milliseconds apart when a device can't quite keep up with 60 of them in a second. */
+const SLOW = 18.5;
+/** The number of frames to look at before judging. */
+const STRETCH = 45;
+
 /** Keeps the walk smooth by drawing less on a device that falls behind. */
 export class Governor {
   private steps: Step[];
   private index = 0;
+  /** The frames since the last judgement. */
+  private stretch = { frames: 0, time: 0, worst: 0 };
+  /** How many slow stretches came one after the other. */
   private slow = 0;
-  private average = 16;
-  /** Where the last run of cuts began, and how long a frame took there. */
+  /** Where the present run of cuts began, and how far apart the frames were there. */
   private before: { index: number; ms: number } | null = null;
   private settled = false;
 
@@ -83,28 +90,38 @@ export class Governor {
     this.index = Math.min(this.index, this.steps.length - 1);
   }
 
-  /** Goes one step down, if there is one. */
-  lower() {
-    if (this.index === this.steps.length - 1) return false;
-    this.index++;
-    return true;
+  /** Goes to the first step at which a frame that now takes `ms` should stay within the budget. */
+  aim(ms: number, budget: number) {
+    const now = cost(this.step);
+    while (this.index < this.steps.length - 1 && (ms * cost(this.step)) / now > budget) this.index++;
   }
 
   /** Takes the time from one frame to the next in milliseconds, and says if the step changed. */
   sample(ms: number) {
     // A long gap means that the tab was hidden or the page was busy, not that drawing is slow.
     if (ms > 250 || this.settled) return false;
-    this.average += (ms - this.average) * 0.06;
-    this.slow = ms > 23 ? this.slow + 1 : Math.max(0, this.slow - 0.5);
-    if (this.slow < 45) return false;
-    this.slow = 0;
-    this.before ??= { index: this.index, ms: this.average };
+    const { stretch } = this;
+    stretch.frames++;
+    stretch.time += ms;
+    stretch.worst = Math.max(stretch.worst, ms);
+    if (stretch.frames < STRETCH) return false;
+    // A single hitch doesn't make a stretch slow.
+    const average = (stretch.time - stretch.worst) / (stretch.frames - 1);
+    this.stretch = { frames: 0, time: 0, worst: 0 };
+    if (average <= SLOW) {
+      this.slow = 0;
+      this.before = null;
+      return false;
+    }
+    if (++this.slow < 2) return false;
+    this.before ??= { index: this.index, ms: average };
     const last = this.index === this.steps.length - 1;
+    const cuts = this.index - this.before.index;
     // Three steps take away half of the work. If that changes nothing, something else sets the pace, such as a battery saver.
-    if ((last || this.index - this.before.index >= 3) && this.average > this.before.ms * 0.93) {
+    if ((last || cuts >= 3) && average > this.before.ms * 0.93) {
       this.index = this.before.index;
       this.settled = true;
-      return true;
+      return cuts > 0;
     }
     if (last) return false;
     this.index++;
