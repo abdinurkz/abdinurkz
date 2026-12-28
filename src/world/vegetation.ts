@@ -21,13 +21,22 @@ const fieldGLSL = /* glsl */ `
   ${atmosphereGLSL}
   ${landGLSL}
   ${steppeGLSL}
-  /** Where this plant stands, with its distance from the edge of the field in w. */
-  vec4 plant(out float edge) {
+  /**
+   * Finds the foot of this plant, and the share of its full size that it has there. It says no to plants out of view
+   * and to those with no room to grow, before the costly part of the work. They keep a place outside the picture.
+   */
+  bool plant(out vec3 root, out float share) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vec2 at = aSeed.xy * uSize;
     at += floor((uCenter - at) / uSize + 0.5) * uSize;
+    root = vec3(at.x, landHeight(at), at.y);
+    share = 0.0;
+    vec4 seen = projectionMatrix * viewMatrix * vec4(root, 1.0);
+    vec2 room = vec2(0.9, 1.3) * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
+    if (abs(seen.x) > seen.w + room.x || seen.y > seen.w || seen.y < -seen.w - room.y) return false;
     vec2 d = abs(at - uCenter) / (uSize * 0.5);
-    edge = (1.0 - smoothstep(0.72, 0.98, max(d.x, d.y))) * mayGrow(at);
-    return vec4(at.x, landHeight(at), at.y, 1.0);
+    share = (1.0 - smoothstep(0.72, 0.98, max(d.x, d.y))) * mayGrow(at);
+    return share > 0.0;
   }
   vec2 windAt(vec2 xz) {
     float gust = texture2D(uNoise, xz * 0.011 + uTime * vec2(-0.021, 0.013)).r;
@@ -114,28 +123,31 @@ function strip(segments: number) {
 export function createGrass(count: number, size: number, coarse: boolean, atmosphere: Atmosphere, land: LandUniforms) {
   return field(strip(coarse ? 2 : 3), count, size, atmosphere, land, /* glsl */ `
     void main() {
-      float edge;
-      vec4 root = plant(edge);
+      vec3 root;
+      float share;
+      vColor = vec3(0.0);
+      if (!plant(root, share)) return;
       float y = position.y;
       float off = abs(root.x - roadAt(root.z));
       float clump = texture2D(uNoise, root.xz * 0.045).r;
       float tall = (0.13 + 0.3 * aSeed.z * aSeed.z + 0.34 * smoothstep(0.42, 0.78, clump)) * ${coarse ? "1.25" : "1.0"};
-      tall *= smoothstep(0.42, 1.3, off + (aSeed.w - 0.5) * 0.45) * edge;
-      vec2 fire = firelight(root.xyz);
+      tall *= smoothstep(0.42, 1.3, off + (aSeed.w - 0.5) * 0.45) * share;
+      if (tall < 0.01) return;
+      vec2 fire = firelight(root);
       tall *= 1.0 + 0.22 * max(fire.x, uSpring);
       float turn = aSeed.w * 6.2832;
       vec2 facing = vec2(cos(turn), sin(turn));
       vec2 lean = windAt(root.xz) * 0.55 + brush(root.xz) + facing.yx * (aSeed.z - 0.4) * 0.45;
       // Blades close to the eye stay thin, and far ones widen so that they don't shimmer.
-      float away = distance(root.xyz, cameraPosition);
+      float away = distance(root, cameraPosition);
       float width = ${coarse ? "mix(0.007, 0.024, smoothstep(5.0, 26.0, away))" : "mix(0.0055, 0.0105, smoothstep(2.0, 11.0, away))"} * (0.7 + 0.6 * aSeed.z);
-      vec3 p = root.xyz;
+      vec3 p = root;
       p.xz += facing * position.x * width * (1.0 - y * y) + lean * tall * y * y;
       p.y += tall * y * (1.0 - 0.28 * dot(lean, lean) * y);
       vec3 n = normalize(vec3(-lean.x * y * 0.7, 1.0, -lean.y * y * 0.7) + vec3(facing.y, 0.0, -facing.x) * position.x * 0.35);
       vec3 albedo = steppeColor(root.xz, max(uSpring, fire.x)) * mix(0.42, 1.18, y) * (0.82 + 0.36 * aSeed.w);
       vec3 light = lightAt(p, n);
-      float open = pastLetters(root.xyz);
+      float open = pastLetters(root);
       vec3 view = normalize(p - cameraPosition);
       float through = pow(max(dot(view, uSunDir), 0.0), 3.0) * y * y;
       vec3 c = albedo * light * mix(1.0, open, 0.55) * mix(heroShade(p), 1.0, y * 0.7);
@@ -150,26 +162,29 @@ export function createGrass(count: number, size: number, coarse: boolean, atmosp
 export function createFeatherGrass(count: number, size: number, atmosphere: Atmosphere, land: LandUniforms) {
   return field(strip(6), count, size, atmosphere, land, /* glsl */ `
     void main() {
-      float edge;
-      vec4 root = plant(edge);
+      vec3 root;
+      float share;
+      vColor = vec3(0.0);
+      if (!plant(root, share)) return;
       float y = position.y;
       float off = abs(root.x - roadAt(root.z));
       float drift = smoothstep(0.5, 0.66, texture2D(uNoise, root.xz * 0.023 + 0.37).g);
-      float tall = (0.5 + 0.42 * aSeed.z) * drift * smoothstep(0.9, 2.0, off) * edge;
+      float tall = (0.5 + 0.42 * aSeed.z) * drift * smoothstep(0.9, 2.0, off) * share;
+      if (tall < 0.01) return;
       float turn = aSeed.w * 6.2832;
       vec2 facing = vec2(cos(turn), sin(turn));
       vec2 lean = windAt(root.xz) * 1.15 + brush(root.xz) + vec2(0.34, 0.2) + facing * 0.16;
       float plume = smoothstep(0.34, 0.6, y) * (1.0 - smoothstep(0.86, 1.0, y) * 0.8);
       float width = 0.0035 + 0.017 * plume;
-      vec3 p = root.xyz;
+      vec3 p = root;
       vec3 view = normalize(p - cameraPosition);
       vec2 across = normalize(vec2(-view.z, view.x));
       p.xz += across * position.x * width + lean * tall * y * y * 0.95;
       p.y += tall * (y - 0.36 * y * y * min(dot(lean, lean) + 0.45, 1.2));
-      vec2 fire = firelight(root.xyz);
+      vec2 fire = firelight(root);
       vec3 albedo = mix(vec3(0.42, 0.42, 0.24), vec3(0.95, 0.92, 0.84), plume);
       vec3 light = lightAt(p, normalize(vec3(-lean.x * 0.4, 1.0, -lean.y * 0.4)));
-      float open = pastLetters(root.xyz);
+      float open = pastLetters(root);
       float through = pow(max(dot(view, uSunDir), 0.0), 2.5) * plume;
       vec3 c = albedo * light * 0.85 * mix(1.0, open, 0.5) + albedo * uSunColor * through * 0.9 * open;
       c += vec3(1.0, 0.7, 0.34) * fire.y * y * 0.8;
@@ -197,7 +212,7 @@ function tulip() {
         index.push(a, a + 1, b, a + 1, b + 1, b);
       }
   };
-  sheet(0, 3, 1, 0);
+  sheet(0, 2, 1, 0);
   sheet(1, 3, 1, 0);
   sheet(1, 3, 1, 1);
   for (let i = 0; i < 6; i++) sheet(2, 4, 2, i);
@@ -213,15 +228,18 @@ export function createTulips(count: number, size: number, atmosphere: Atmosphere
   return field(tulip(), count, size, atmosphere, land, /* glsl */ `
     attribute float aPart;
     void main() {
-      float edge;
-      vec4 root = plant(edge);
+      vec3 root;
+      float share;
+      vColor = vec3(0.0);
+      if (!plant(root, share)) return;
       float off = abs(root.x - roadAt(root.z));
       float patchy = smoothstep(0.4, 0.62, texture2D(uNoise, root.xz * 0.031 + 0.11).r + (aSeed.z - 0.5) * 0.3);
-      vec2 fire = firelight(root.xyz);
+      share *= patchy * smoothstep(0.62, 1.15, off);
+      if (share < 0.02) return;
+      vec2 fire = firelight(root);
       float awake = max(fire.x, smoothstep(aSeed.z * 0.7, aSeed.z * 0.7 + 0.3, uSpring));
       float open = smoothstep(0.35, 1.0, awake);
-      float grown = patchy * smoothstep(0.62, 1.15, off) * edge * (0.24 + 0.76 * awake);
-      float size = (0.8 + 0.5 * aSeed.w) * grown;
+      float size = (0.8 + 0.5 * aSeed.w) * share * (0.24 + 0.76 * awake);
       float turn = aSeed.w * 6.2832;
       vec2 lean = windAt(root.xz) * 0.42 + brush(root.xz) * 0.8 + vec2(cos(turn), sin(turn)) * 0.1;
       float tall = 0.3 * size;
@@ -259,12 +277,12 @@ export function createTulips(count: number, size: number, atmosphere: Atmosphere
         glow = y;
       }
       float sway = local.y / 0.3;
-      vec3 p = root.xyz + local;
+      vec3 p = root + local;
       p.xz += lean * sway * sway * 0.12;
       vec3 light = lightAt(p, n);
       vec3 view = normalize(p - cameraPosition);
       float through = pow(max(dot(view, uSunDir), 0.0), 2.0) * glow;
-      float sun = pastLetters(root.xyz);
+      float sun = pastLetters(root);
       vec3 c = albedo * light * mix(1.0, sun, 0.5) * mix(0.55, 1.0, clamp(local.y * 6.0, 0.0, 1.0));
       c += albedo * uSunColor * through * 0.8 * sun;
       c += albedo * glow * (fire.y * 1.6 + fire.x * 0.16);

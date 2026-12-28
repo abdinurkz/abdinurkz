@@ -119,7 +119,10 @@ export const atmosphereGLSL = /* glsl */ `
     vec3 c = mix(uHorizon, uMiddle, smoothstep(0.0, 0.2, up));
     c = mix(c, uZenith, smoothstep(0.1, 0.62, up));
     float toward = max(dot(normalize(vec3(dir.x, max(dir.y, 0.0) * 1.6, dir.z)), uGlowDir), 0.0);
-    c += uGlow * (pow(toward, 7.0) * 0.32 + pow(toward, 42.0) * 0.55) * (1.0 - smoothstep(0.0, 0.45, up));
+    float t2 = toward * toward;
+    float t7 = t2 * t2 * t2 * toward;
+    float t14 = t7 * t7;
+    c += uGlow * (t7 * 0.32 + t14 * t14 * t14 * 0.55) * (1.0 - smoothstep(0.0, 0.45, up));
     float away = max(-dot(normalize(vec3(dir.x, 0.0, dir.z)), uGlowDir), 0.0);
     return mix(c, mix(uMiddle, uZenith, 0.55), away * 0.55 * (1.0 - smoothstep(0.1, 0.5, up)));
   }
@@ -139,12 +142,16 @@ export const atmosphereGLSL = /* glsl */ `
     return vec2(inside, min(edge, 1.5));
   }
 
-  vec3 lightAt(vec3 p, vec3 n) {
+  vec3 lanternLight(vec3 p, vec3 n) {
+    vec3 to = uLantern.xyz - p;
+    float d = length(to);
+    return uLanternColor * uLantern.w * 1.5 * (0.35 + 0.65 * max(dot(n, to / d), 0.0)) / (0.6 + d * d * 0.55);
+  }
+
+  /** Everything but the lantern. It changes slowly from place to place, so large surfaces only need it at their corners. */
+  vec3 openLight(vec3 p, vec3 n) {
     vec3 light = mix(uGroundLight, uSkyLight, n.y * 0.5 + 0.5);
     light += uSunColor * max(dot(n, uSunDir), 0.0);
-    vec3 toLantern = uLantern.xyz - p;
-    float dl = length(toLantern);
-    light += uLanternColor * uLantern.w * 1.5 * (0.35 + 0.65 * max(dot(n, toLantern / dl), 0.0)) / (0.6 + dl * dl * 0.55);
     for (int i = 0; i < ${MAX_BEACONS}; i++) {
       if (i >= uFires) break;
       float power = uBeacons[i].w;
@@ -156,11 +163,19 @@ export const atmosphereGLSL = /* glsl */ `
     return light;
   }
 
-  vec3 haze(vec3 c, vec3 p, float amount) {
+  vec3 lightAt(vec3 p, vec3 n) { return openLight(p, n) + lanternLight(p, n); }
+
+  /** The colour of the air between the reader and a point, with how much of it there is in w. */
+  vec4 airTo(vec3 p, float amount) {
     vec3 ray = p - cameraPosition;
     float d = length(ray);
     vec3 dir = ray / d;
     float f = 1.0 - exp(-d * uFog * amount);
-    return mix(c, skyColor(vec3(dir.x, max(dir.y, 0.015), dir.z)), clamp(f, 0.0, 1.0));
+    return vec4(skyColor(vec3(dir.x, max(dir.y, 0.015), dir.z)), clamp(f, 0.0, 1.0));
+  }
+
+  vec3 haze(vec3 c, vec3 p, float amount) {
+    vec4 air = airTo(p, amount);
+    return mix(c, air.rgb, air.w);
   }
 `;

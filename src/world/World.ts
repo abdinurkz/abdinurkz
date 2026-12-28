@@ -10,7 +10,7 @@ import { Beacon, createBoulder, type BannerStyle } from "./beacon";
 import { Constellation } from "./constellation";
 import { Director, STARS_TURN, type Moment } from "./director";
 import { createMotes, createSparks } from "./fire";
-import { createGround, createMountains, createShadowPatch, landUniforms, MAX_CLEARINGS, type LandUniforms } from "./ground";
+import { createMountains, createShadowPatch, Ground, landUniforms, MAX_CLEARINGS, type LandUniforms } from "./ground";
 import { heroUniforms } from "./hero/materials";
 import { Nur, type Action } from "./hero/Nur";
 import { Land, layoutFor, YURT_RADIUS } from "./land";
@@ -83,6 +83,7 @@ export class World {
   private readonly atmosphere = new Atmosphere();
   private readonly land: Land;
   private readonly landUniforms: LandUniforms;
+  private readonly ground: Ground;
   private readonly renderer: WebGLRenderer;
   private readonly composer: EffectComposer;
   private readonly bloom: BloomEffect;
@@ -159,9 +160,9 @@ export class World {
     scene.add(this.sun, this.sun.target, this.fill, ...this.fireLights);
 
     const mountains = createMountains(land, atmosphere, quality.detail);
-    const soil = createGround(land, atmosphere, ground, quality.step);
+    this.ground = new Ground(land, atmosphere, ground, quality.step);
     this.shadowPatch = createShadowPatch(ground, new Vector3());
-    scene.add(createSky(atmosphere), mountains, soil, this.shadowPatch, nur, name);
+    scene.add(createSky(atmosphere), mountains, this.ground, this.shadowPatch, nur, name);
 
     this.beacons = fires.map((style, i) => {
       const beacon = new Beacon(i, style, atmosphere, director.sides[i]);
@@ -212,7 +213,7 @@ export class World {
     for (const { field } of this.fields) scene.add(field);
     this.motes = createMotes(quality.motes, atmosphere, this.pointScale);
     scene.add(this.motes.points);
-    this.outside = [mountains, soil, name, ...this.fields.map((f) => f.field), sparks, this.motes.points];
+    this.outside = [mountains, this.ground, name, ...this.fields.map((f) => f.field), sparks, this.motes.points];
     this.reveal = plan.beats[0].end + 0.3;
 
     this.bakeSkies();
@@ -341,6 +342,7 @@ export class World {
     this.eagle.visible = m.hour < 0.2 || m.tree > 0;
     this.eagle.fly(m.tree ? this.v.copy(this.director.tree).add(this.w.set(-9, 9, 20)) : this.v.set(-4, 11, -26), m.tree ? 9 : 12, this.time);
     for (const thing of this.outside) thing.visible = !m.inside;
+    this.ground.look(this.camera);
 
     for (const { field, size } of this.fields) {
       const ahead = this.camera.getWorldDirection(this.v);
@@ -456,28 +458,23 @@ export class World {
     scene.environmentIntensity = 0.55;
 
     const fires: Fire[] = [];
+    const ahead = this.camera.getWorldDirection(this.w);
+    u.uFires.value = 0;
+    const burn = (fire: Fire, spread: number) => {
+      if (fire.power > 0.01) fires.push(fire);
+      // The light of a fire far behind the reader falls on nothing in view, so it fades out and leaves its place to others.
+      const { x, y, z } = fire.place;
+      const near = smoothstep(-45, -25, this.v.set(x, y, z).sub(this.camera.position).dot(ahead));
+      if (u.uFires.value === MAX_BEACONS || near === 0 || (fire.power <= 0.01 && spread <= 0)) return;
+      u.uBeacons.value[u.uFires.value].set(x, y, z, (near * fire.power) / 11);
+      u.uReach.value[u.uFires.value++] = spread;
+    };
     this.beacons.forEach((beacon, i) => {
-      const { power, reach } = m.fires[i];
-      const day = lerp(1, 0.35, m.spring);
-      beacon.set(power, this.time, this.pulse);
-      beacon.fire.power *= day;
-      if (i < MAX_BEACONS) {
-        const { x, y, z } = beacon.fire.place;
-        u.uBeacons.value[i].set(x, y, z, beacon.fire.power / 11);
-        u.uReach.value[i] = reach;
-      }
-      if (power > 0.01) fires.push(beacon.fire);
+      beacon.set(m.fires[i].power, this.time, this.pulse);
+      beacon.fire.power *= lerp(1, 0.35, m.spring);
+      burn(beacon.fire, m.fires[i].reach);
     });
-    let slot = this.beacons.length;
-    for (const { sight } of this.sights)
-      for (const { fire, spread } of sight.fires) {
-        if (slot >= MAX_BEACONS) break;
-        const power = sight.visible ? fire.power : 0;
-        u.uBeacons.value[slot].set(fire.place.x, fire.place.y, fire.place.z, power / 11);
-        u.uReach.value[slot++] = power > 0.01 ? spread : 0;
-        if (power > 0.01) fires.push(fire);
-      }
-    u.uFires.value = u.uBeacons.value.findLastIndex((beacon, i) => beacon.w > 0.001 || u.uReach.value[i] > 0) + 1;
+    for (const { sight } of this.sights) if (sight.visible) for (const { fire, spread } of sight.fires) if (fire.power > 0.01) burn(fire, spread);
     if (m.hearth > 0.01) fires.push(this.yurt.fire);
     const pull = ({ place, power }: Fire) => power / (4 + (place.x - nur.position.x) ** 2 + (place.z - nur.position.z) ** 2);
     fires.sort((a, b) => pull(b) - pull(a));

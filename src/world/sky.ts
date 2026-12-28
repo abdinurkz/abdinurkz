@@ -42,6 +42,14 @@ export function noiseTexture(size = 256) {
   return texture;
 }
 
+const hashGLSL = /* glsl */ `
+  vec3 hash3(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+  }
+`;
+
 export function createSky(atmosphere: Atmosphere) {
   const material = new ShaderMaterial({
     side: BackSide,
@@ -49,20 +57,29 @@ export function createSky(atmosphere: Atmosphere) {
     uniforms: atmosphere.uniforms as unknown as Record<string, IUniform>,
     vertexShader: /* glsl */ `
       varying vec3 vDir;
+      /** A falling star now and then: where it is, with its brightness in w, and the way it goes. */
+      varying vec4 vFalling;
+      varying vec3 vAlong;
+      uniform float uTime;
+      ${hashGLSL}
       void main() {
+        vec3 r = hash3(vec3(floor(uTime / 7.0), 4.0, 9.0));
+        float at = fract(uTime / 7.0) * 7.0 / 0.8;
+        vec3 from = normalize(vec3(r.x * 1.6 - 0.8, 0.5 + r.y * 0.4, -0.9));
+        vec3 to = normalize(from + vec3(r.z * 0.7 - 0.35, -0.24, 0.1));
+        vFalling = vec4(normalize(mix(from, to, min(at, 1.0))), at < 1.0 ? sin(at * 3.1416) : 0.0);
+        vAlong = normalize(to - from);
         vDir = position;
         gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
         gl_Position.z = gl_Position.w * 0.99999;
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vDir;
+      varying vec4 vFalling;
+      varying vec3 vAlong;
       uniform sampler2D uNoise;
       ${atmosphereGLSL}
-      vec3 hash3(vec3 p) {
-        p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-        p += dot(p, p.yxz + 33.33);
-        return fract((p.xxy + p.yxx) * p.zyx);
-      }
+      ${hashGLSL}
       vec3 starLayer(vec3 dir, float scale, float cut, float size) {
         vec3 q = dir * scale;
         vec3 id = floor(q);
@@ -93,31 +110,27 @@ export function createSky(atmosphere: Atmosphere) {
           vec3 glow = mix(vec3(0.16, 0.24, 0.46), vec3(0.62, 0.42, 0.5), smoothstep(0.45, 0.85, veins)) * cloud * 0.42;
           c += (stars + glow) * uStars * smoothstep(0.0, 0.22, up);
 
-          // A falling star now and then.
-          float beat = floor(uTime / 7.0);
-          vec3 r = hash3(vec3(beat, 4.0, 9.0));
-          float at = fract(uTime / 7.0) * 7.0;
-          vec3 from = normalize(vec3(r.x * 1.6 - 0.8, 0.5 + r.y * 0.4, -0.9));
-          vec3 to = normalize(from + vec3(r.z * 0.7 - 0.35, -0.24, 0.1));
-          vec3 head = normalize(mix(from, to, at / 0.8));
-          vec3 along = normalize(to - from);
-          vec3 delta = dir - head;
-          float behind = dot(delta, -along);
-          float across = length(delta + along * behind);
-          float trail = smoothstep(0.16, 0.0, behind) * step(0.0, behind) * smoothstep(0.0022, 0.0, across);
-          c += vec3(1.0, 0.95, 0.85) * trail * 2.2 * uStars * step(at, 0.8) * sin(clamp(at / 0.8, 0.0, 1.0) * 3.1416);
+          if (vFalling.w > 0.0) {
+            vec3 delta = dir - vFalling.xyz;
+            float behind = dot(delta, -vAlong);
+            float across = length(delta + vAlong * behind);
+            float trail = smoothstep(0.16, 0.0, behind) * step(0.0, behind) * smoothstep(0.0022, 0.0, across);
+            c += vec3(1.0, 0.95, 0.85) * trail * 2.2 * uStars * vFalling.w;
+          }
         }
 
-        // The moon while the stars are out, the sun when they are not.
+        // The moon while the stars are out, the sun when they are not. Their light only reaches the sky around them.
         float disc = dot(dir, uSunDir);
         float night = smoothstep(0.6, 0.95, uStars);
-        float moon = smoothstep(0.99925, 0.99945, disc);
-        float seas = texture2D(uNoise, (dir.xy - uSunDir.xy) * 9.0).r;
-        c += night * (moon * mix(vec3(0.62, 0.7, 0.82), vec3(1.0, 0.99, 0.94), smoothstep(0.35, 0.65, seas)) * 1.25
-          + vec3(0.3, 0.45, 0.7) * (pow(max(disc, 0.0), 900.0) * 0.5 + pow(max(disc, 0.0), 60.0) * 0.12));
-        float day = 1.0 - smoothstep(0.0, 0.5, uStars);
-        float low = 1.0 - smoothstep(0.05, 0.5, uSunDir.y);
-        c += day * (smoothstep(0.99845, 0.9993, disc) * vec3(5.2, 3.7, 2.0) + uGlow * (pow(max(disc, 0.0), 260.0) * 0.9 + pow(max(disc, 0.0), 1400.0) * 0.8) * low);
+        if (disc > 0.88) {
+          float moon = smoothstep(0.99925, 0.99945, disc);
+          float seas = textureLod(uNoise, (dir.xy - uSunDir.xy) * 9.0, 0.0).r;
+          c += night * (moon * mix(vec3(0.62, 0.7, 0.82), vec3(1.0, 0.99, 0.94), smoothstep(0.35, 0.65, seas)) * 1.25
+            + vec3(0.3, 0.45, 0.7) * (pow(disc, 900.0) * 0.5 + pow(disc, 60.0) * 0.12));
+          float day = 1.0 - smoothstep(0.0, 0.5, uStars);
+          float low = 1.0 - smoothstep(0.05, 0.5, uSunDir.y);
+          c += day * (smoothstep(0.99845, 0.9993, disc) * vec3(5.2, 3.7, 2.0) + uGlow * (pow(disc, 260.0) * 0.9 + pow(disc, 1400.0) * 0.8) * low);
+        }
 
         // Long streaks of cloud, lit from below at both ends of the night.
         // The noise repeats a whole number of times around the horizon, so that there is no seam.
