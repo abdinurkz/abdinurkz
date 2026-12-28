@@ -33,7 +33,7 @@ Without a `sight`, the fire stands alone.
 
 - The page is ordinary HTML that scrolls. [`Journey`](../src/stage/Journey.ts) turns the scroll position into one number, the place in the story, and moves it for the keys and for the Play button.
 - [`Director`](../src/world/director.ts) turns that number into Nur’s place and pose, the hour of the night and a camera, for wide and for tall windows.
-- [`World`](../src/world/World.ts) draws the scene. It guesses how much a device can draw, and lowers the amount if frames come too slowly.
+- [`World`](../src/world/World.ts) draws the scene. Before the walk starts it measures how fast the device is, and it draws less if frames come too slowly on the way.
 - [`Sound`](../src/audio/Sound.ts) plays the music after a click. Five parts of one score loop together and fade with the story. When the story plays by itself, every fire catches on the first beat of a bar.
 - Browsers that can’t draw the world, and readers who ask for less motion, get a picture of each chapter with the same words.
 
